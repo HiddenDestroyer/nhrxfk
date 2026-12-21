@@ -1,0 +1,42 @@
+[
+  {
+    "name": "home",
+    "errors": [],
+    "page_errors": [],
+    "failed_requests": [],
+    "canvases": 0,
+    "zr_doms": 0,
+    "screenshot": "output\\smoketest_home.png",
+    "screenshot_size": 213953
+  },
+  {
+    "name": "backtest26",
+    "errors": [],
+    "page_errors": [],
+    "failed_requests": [],
+    "canvases": 0,
+    "zr_doms": 0,
+    "screenshot": "output\\smoketest_backtest26.png",
+    "screenshot_size": 274540
+  },
+  {
+    "name": "workbench",
+    "errors": [],
+    "page_errors": [],
+    "failed_requests": [],
+    "canvases": 0,
+    "zr_doms": 0,
+    "screenshot": "output\\smoketest_workbench.png",
+    "screenshot_size": 132245
+  },
+  {
+    "name": "strategies",
+    "errors": [],
+    "page_errors": [],
+    "failed_requests": [],
+    "canvases": 0,
+    "zr_doms": 0,
+    "screenshot": "output\\smoketest_strategies.png",
+    "screenshot_size": 398844
+  }
+]

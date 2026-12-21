@@ -1,0 +1,573 @@
+{% extends "base.html" %}
+{% block title %}回测详情 - {{ result.strategy.name if result.strategy else '未知' }} × {{ result.stock_code }}{% endblock %}
+{% block extra_head %}
+{# 2026-06-26 P1-5: 强制 Dark OLED 主题 (原 base.html 浅色) #}
+{% include "partials/_dark_theme_override.html" %}
+{% endblock %}
+{% block content %}
+
+<div class="row mb-4">
+    <div class="col">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/">仪表盘</a></li>
+                <li class="breadcrumb-item"><a href="/workbench">工作台</a></li>
+                <li class="breadcrumb-item active">{{ result.strategy.name if result.strategy else '未知' }}</li>
+            </ol>
+        </nav>
+        <h2>
+            {{ result.strategy.name if result.strategy else '未知策略' }}
+            {% if model_type == 'portfolio' %}
+            <span class="badge bg-info fs-6 ms-2">组合选股</span>
+            {% elif model_type == 'voting' %}
+            <span class="badge bg-warning fs-6 ms-2">投票模型</span>
+            {% else %}
+            <small class="text-muted fs-6">×</small>
+            <span class="stock-tag fs-5">{{ result.stock_code }}</span>
+            {{ result.stock_name or '' }}
+            {% endif %}
+        </h2>
+        <p class="text-muted">
+            回测区间: {{ result.start_date }} ~ {{ result.end_date }} | 
+            初始资金: {{ "{:,.0f}".format(result.initial_capital) }} 元 |
+            回测时间: {{ result.created_at.strftime('%Y-%m-%d %H:%M') if result.created_at else '-' }}
+        </p>
+    </div>
+    <div class="col-auto">
+        <a href="/workbench?code={{ result.stock_code }}&name={{ result.stock_name | urlencode }}" class="btn btn-outline-primary">
+            <i class="bi bi-arrow-repeat"></i> 重新回测
+        </a>
+        <a href="/compare?ids={{ result.id }}" class="btn btn-outline-secondary ms-1">
+            <i class="bi bi-bar-chart"></i> 加入对比
+        </a>
+    </div>
+</div>
+
+<!-- 核心指标卡片 -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-2">
+        <div class="card p-3 text-center h-100">
+            <div class="metric-label">总收益率</div>
+            <div class="metric-value {% if result.total_return and result.total_return > 0 %}profit{% else %}loss{% endif %}">
+                {{ "%.2f%%"|format(result.total_return) if result.total_return else '-' }}
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-3 text-center h-100">
+            <div class="metric-label">年化收益</div>
+            <div class="metric-value">{{ "%.2f%%"|format(result.annual_return) if result.annual_return else '-' }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-3 text-center h-100">
+            <div class="metric-label">夏普比率</div>
+            <div class="metric-value">{{ "%.2f"|format(result.sharpe_ratio) if result.sharpe_ratio else '-' }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-3 text-center h-100">
+            <div class="metric-label">最大回撤</div>
+            <div class="metric-value loss">{{ "%.2f%%"|format(result.max_drawdown) if result.max_drawdown else '-' }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-3 text-center h-100">
+            <div class="metric-label">胜率</div>
+            <div class="metric-value">{{ "%.1f%%"|format(result.win_rate) if result.win_rate else '-' }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-3 text-center h-100">
+            <div class="metric-label">交易次数</div>
+            <div class="metric-value">{{ result.total_trades or 0 }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- 第二行指标：业绩归因 -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card p-2 text-center">
+            <small class="text-muted">最终权益</small>
+            <strong>{{ "{:,.0f}".format(result.final_equity) if result.final_equity else '-' }} 元</strong>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-2 text-center">
+            <small class="text-muted">盈亏比 (PF)</small>
+            <strong>{{ "%.2f"|format(result.profit_factor) if result.profit_factor else '-' }}</strong>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-2 text-center">
+            <small class="text-muted">年化波动率</small>
+            <strong>{{ "%.2f%%"|format(result.annual_volatility) if result.annual_volatility else '-' }}</strong>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-2 text-center">
+            <small class="text-muted">卡玛比率</small>
+            <strong>{{ "%.2f"|format(result.calmar_ratio) if result.calmar_ratio else '-' }}</strong>
+        </div>
+    </div>
+</div>
+
+<!-- 第三行：交易统计（基于逐笔交易计算） -->
+{% if trade_stats.total > 0 %}
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-2">
+        <div class="card p-2 text-center">
+            <small class="text-muted">盈利笔数</small>
+            <strong class="profit">{{ trade_stats.wins }} 笔</strong>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-2 text-center">
+            <small class="text-muted">亏损笔数</small>
+            <strong class="loss">{{ trade_stats.losses }} 笔</strong>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-2 text-center">
+            <small class="text-muted">最大单笔盈利</small>
+            <strong class="profit">{{ "{:,.0f}".format(trade_stats.max_profit) }} 元</strong>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-2 text-center">
+            <small class="text-muted">最大单笔亏损</small>
+            <strong class="loss">{{ "{:,.0f}".format(trade_stats.max_loss) }} 元</strong>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-2 text-center">
+            <small class="text-muted">平均持仓天数</small>
+            <strong>{{ trade_stats.avg_hold_days }} 天</strong>
+        </div>
+    </div>
+    <div class="col-6 col-md-2">
+        <div class="card p-2 text-center">
+            <small class="text-muted">均笔盈亏</small>
+            <strong class="{% if trade_stats.avg_pnl > 0 %}profit{% else %}loss{% endif %}">
+                {{ "{:,.0f}".format(trade_stats.avg_pnl) }} 元
+            </strong>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- 基准对比 -->
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card p-3 text-center">
+            <small class="text-muted">沪深300同期收益</small>
+            <strong>{{ "%.2f%%"|format(result.benchmark_return) if result.benchmark_return else '-' }}</strong>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3 text-center">
+            <small class="text-muted">超额收益 (Alpha)</small>
+            <strong class="{% if result.excess_return and result.excess_return > 0 %}profit{% else %}loss{% endif %}">
+                {{ "%.2f%%"|format(result.excess_return) if result.excess_return else '-' }}
+            </strong>
+        </div>
+    </div>
+</div>
+
+<!-- 图表: 净值曲线 & 基准叠加 -->
+<div class="card p-4 mb-4">
+    <h5 class="section-title">净值曲线与基准对比</h5>
+    <div id="equity-benchmark-chart" class="chart-container" style="height: 450px;"></div>
+</div>
+
+<!-- 图表: 回撤曲线 & 月度热力图 -->
+<div class="row g-3 mb-4">
+    <div class="col-md-7">
+        <div class="card p-4 h-100">
+            <h5 class="section-title">回撤曲线</h5>
+            <div id="drawdown-chart" class="chart-container"></div>
+        </div>
+    </div>
+    <div class="col-md-5">
+        <div class="card p-4 h-100">
+            <h5 class="section-title">月度收益热力图</h5>
+            <div id="monthly-heatmap" class="chart-container"></div>
+        </div>
+    </div>
+</div>
+
+<!-- 交易明细 -->
+<div class="card p-4 mb-4">
+{% if model_type == 'portfolio' %}
+    <!-- ── 组合选股: 调仓历史 ── -->
+    <h5 class="section-title">调仓记录 <span class="badge bg-info">{{ trades|length if trades else 0 }} 次</span></h5>
+    {% if trades %}
+    <div class="table-responsive">
+        <table class="table table-sm table-hover">
+            <thead class="table-light">
+                <tr>
+                    <th>#</th>
+                    <th>日期</th>
+                    <th>操作</th>
+                    <th>选股数量</th>
+                    <th>交易成本</th>
+                    <th>调仓前权益</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in trades %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td>{{ t.date }}</td>
+                    <td><span class="badge bg-primary">{{ t.action or '调仓' }}</span></td>
+                    <td class="text-end">{{ t.n_new or '-' }}</td>
+                    <td class="text-end">{{ "%.2f"|format(t.transaction_cost) if t.transaction_cost else '-' }} 元</td>
+                    <td class="text-end">{{ "%.0f"|format(t.equity_before_rebalance) if t.equity_before_rebalance else '-' }} 元</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="text-center text-muted py-4">该回测未产生调仓记录</div>
+    {% endif %}
+
+{% elif model_type == 'voting' %}
+    <!-- ── 投票模型: 买卖信号 ── -->
+    <h5 class="section-title">交易信号 <span class="badge bg-warning">{{ trades|length if trades else 0 }} 笔</span></h5>
+    {% if trades %}
+    <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+        <table class="table table-sm table-hover">
+            <thead class="table-light">
+                <tr>
+                    <th>日期</th>
+                    <th>股票</th>
+                    <th>操作</th>
+                    <th>原因</th>
+                    <th class="text-end">价格</th>
+                    <th class="text-end">数量</th>
+                    <th class="text-end">金额</th>
+                    <th class="text-end">盈亏%</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in trades %}
+                <tr>
+                    <td>{{ t.date }}</td>
+                    <td><span class="stock-tag">{{ t.code }}</span></td>
+                    <td>
+                        {% if t.action == 'buy' %}
+                        <span class="badge bg-success">买入</span>
+                        {% elif t.action == 'sell' %}
+                        <span class="badge bg-danger">卖出</span>
+                        {% else %}
+                        {{ t.action }}
+                        {% endif %}
+                    </td>
+                    <td><small class="text-muted">{{ t.reason or '-' }}</small></td>
+                    <td class="text-end">{{ "%.2f"|format(t.price) if t.price else '-' }}</td>
+                    <td class="text-end">{{ t.shares if t.shares else '-' }}</td>
+                    <td class="text-end">{{ "%.0f"|format(t.value) if t.value else '-' }}</td>
+                    <td class="text-end {% if t.pnl_pct is not none and t.pnl_pct > 0 %}profit{% elif t.pnl_pct is not none and t.pnl_pct < 0 %}loss{% endif %}">
+                        {{ "%.2f%%"|format(t.pnl_pct) if t.pnl_pct is not none else '-' }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="text-center text-muted py-4">该回测未产生交易信号</div>
+    {% endif %}
+
+{% else %}
+    <!-- ── 信号策略: 逐笔交易 ── -->
+    <h5 class="section-title">交易明细 <span class="badge bg-secondary">{{ trades|length if trades else 0 }} 笔</span></h5>
+    {% if trades %}
+    <div class="table-responsive">
+        <table class="table table-sm table-hover" id="trades-table">
+            <thead class="table-light">
+                <tr>
+                    <th>#</th>
+                    <th class="text-end">数量</th>
+                    <th class="text-end">买入价</th>
+                    <th class="text-end">卖出价</th>
+                    <th class="text-end">盈亏</th>
+                    <th class="text-end">收益率</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in trades %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td class="text-end">{{ t.size }}</td>
+                    <td class="text-end">{{ "%.2f"|format(t.entry_price) if t.entry_price else '-' }}</td>
+                    <td class="text-end">{{ "%.2f"|format(t.exit_price) if t.exit_price else '-' }}</td>
+                    <td class="text-end {% if t.pnl and t.pnl > 0 %}profit{% else %}loss{% endif %}">
+                        {{ "%.2f"|format(t.pnl) if t.pnl else '-' }}
+                    </td>
+                    <td class="text-end {% if t.return_pct and t.return_pct > 0 %}profit{% else %}loss{% endif %}">
+                        {{ "%.2f%%"|format(t.return_pct) if t.return_pct else '-' }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="text-center text-muted py-4">该回测未产生交易</div>
+    {% endif %}
+{% endif %}
+</div>
+
+<!-- 交易成本说明 -->
+<div class="card p-4 mb-4">
+    <h5 class="section-title">交易成本假设</h5>
+    <table class="table table-sm w-auto">
+        <tbody>
+            <tr><td>佣金费率</td><td>{{ "%.3f%%"|format(costs.commission_rate * 100) if costs.commission_rate else '0.030%' }} (双边)</td></tr>
+            <tr><td>印花税</td><td>{{ "%.3f%%"|format(costs.stamp_duty_rate * 100) if costs.stamp_duty_rate else '0.050%' }} (仅卖出)</td></tr>
+            <tr><td>滑点</td><td>{{ "%.3f%%"|format(costs.slippage * 100) if costs.slippage else '0.010%' }}</td></tr>
+            <tr><td>T+1 模拟</td><td>当日买入，次日方可卖出 (trade_on_close=True)</td></tr>
+            <tr><td>涨跌停限制</td><td><span class="text-warning">⚠ 未模拟</span></td></tr>
+        </tbody>
+    </table>
+    <div class="ai-disclaimer">
+        ⚠️ 以上为简化的成本模型。回测结果不代表实际交易表现。历史数据回测存在过拟合风险。
+    </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+// 后端 JSON 注入: 用 |tojson 保证安全
+const EQUITY_DATA = {{ equity_curve | tojson }};
+const DRAWDOWN_DATA = {{ drawdown_curve | tojson }};
+const MONTHLY_DATA = {{ monthly_returns | tojson }};
+const INITIAL_CAPITAL = {{ (result.initial_capital or 0) | tojson }};
+
+// 图表实例由 base.html 的 _registerChart / _disposeChart 统一管理
+// 无需声明局部变量，也无需手动监听 resize
+
+// 自适应 x 轴标签：根据数据点数量决定显示密度
+function smartDateInterval(dataLen) {
+    if (dataLen <= 30)  return 0;     // 每天都显示
+    if (dataLen <= 90)  return 6;     // 每周显示
+    if (dataLen <= 250) return 19;    // 每月显示
+    if (dataLen <= 500) return 39;    // 每两月
+    return Math.ceil(dataLen / 12);   // 大数据量：约 12 个标签
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    // 净值曲线
+    if (EQUITY_DATA && EQUITY_DATA.length > 0) {
+        const dom = document.getElementById('equity-benchmark-chart');
+        if (window._disposeChart) window._disposeChart(dom);
+        const chart = echarts.init(dom);
+        if (window._registerChart) window._registerChart(dom, chart);
+        const dates = EQUITY_DATA.map(d => d.date);
+        const equity = EQUITY_DATA.map(d => d.equity);
+
+        // 初始资金水平线
+        const markLineData = (INITIAL_CAPITAL && INITIAL_CAPITAL > 0)
+            ? [{
+                yAxis: INITIAL_CAPITAL,
+                label: {
+                    formatter: '初始 ¥' + (INITIAL_CAPITAL/10000).toFixed(0) + '万',
+                    position: 'insideEnd',
+                    color: '#999',
+                    fontSize: 11
+                }
+            }]
+            : [];
+
+        const xInterval = smartDateInterval(dates.length);
+
+        const option = {
+            tooltip: {
+                trigger: 'axis',
+                axisPointer: { type: 'cross' },
+                formatter: function(params) {
+                    const date = params[0].axisValue;
+                    let html = `<b>${date}</b><br/>`;
+                    params.forEach(p => {
+                        const val = p.value;
+                        const v10k = (val/10000).toFixed(2);
+                        const color = p.color;
+                        html += `<span style="display:inline-block;width:10px;height:10px;background:${color};border-radius:50%;margin-right:4px;"></span>`;
+                        html += `${p.seriesName}: <b>¥${v10k}万</b><br/>`;
+                    });
+                    return html;
+                }
+            },
+            legend: {
+                data: ['策略净值'],
+                top: 0,
+            },
+            grid: { left: 70, right: 25, top: 35, bottom: 50 },
+            xAxis: {
+                type: 'category',
+                data: dates,
+                axisLabel: {
+                    fontSize: 10,
+                    interval: xInterval,
+                    formatter: function(v) {
+                        // 显示 YYYY-MM
+                        return String(v).slice(0, 7);
+                    }
+                },
+                axisLine: { lineStyle: { color: '#cbd5e1' } },
+            },
+            yAxis: {
+                type: 'value',
+                name: '权益',
+                nameTextStyle: { fontSize: 10, color: '#64748b' },
+                axisLabel: { formatter: v => (v/10000).toFixed(1) + '万' },
+                splitLine: { lineStyle: { type: 'dashed', color: '#f1f5f9' } }
+            },
+            series: [{
+                name: '策略净值',
+                type: 'line',
+                data: equity,
+                smooth: true,
+                showSymbol: false,
+                sampling: 'lttb',  // 大数据量下采样
+                lineStyle: { color: '#6366f1', width: 2.5 },
+                itemStyle: { color: '#6366f1' },
+                areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1, [
+                    {offset: 0, color: 'rgba(99,102,241,0.25)'},
+                    {offset: 1, color: 'rgba(99,102,241,0.02)'}
+                ])},
+                markLine: {
+                    silent: true,
+                    symbol: 'none',
+                    data: markLineData,
+                    lineStyle: { color: '#94a3b8', type: 'dashed', width: 1 }
+                },
+                markPoint: {
+                    symbol: 'pin',
+                    symbolSize: 40,
+                    data: [
+                        {type: 'max', name: '峰值', itemStyle: {color: '#22c55e'}},
+                        {type: 'min', name: '谷底', itemStyle: {color: '#ef4444'}}
+                    ],
+                    label: { fontSize: 10 }
+                }
+            }],
+            dataZoom: [
+                { type: 'inside', start: 0, end: 100 },
+                { type: 'slider', start: 0, end: 100, height: 18, bottom: 8 }
+            ]
+        };
+        chart.setOption(option);
+    }
+
+    // 回撤曲线 — y 轴 fixed 在 0~最深回撤之间，不用 inverse
+    if (DRAWDOWN_DATA && DRAWDOWN_DATA.length > 0) {
+        const dom = document.getElementById('drawdown-chart');
+        if (window._disposeChart) window._disposeChart(dom);
+        const ddChart = echarts.init(dom);
+        if (window._registerChart) window._registerChart(dom, ddChart);
+        const ddValues = DRAWDOWN_DATA.map(d => d.drawdown);
+        const minDD = Math.min(...ddValues, 0);
+        const xInterval = smartDateInterval(DRAWDOWN_DATA.length);
+        ddChart.setOption({
+            tooltip: {
+                trigger: 'axis',
+                formatter: p => `${p[0].axisValue}<br/>回撤: <b>${Number(p[0].value).toFixed(2)}%</b>`
+            },
+            grid: { left: 50, right: 15, top: 20, bottom: 45 },
+            xAxis: {
+                type: 'category',
+                data: DRAWDOWN_DATA.map(d => d.date),
+                axisLabel: { fontSize: 9, interval: xInterval, formatter: v => String(v).slice(0,7) }
+            },
+            yAxis: {
+                type: 'value',
+                name: '回撤 %',
+                nameTextStyle: { fontSize: 10, color: '#64748b' },
+                min: Math.floor(minDD * 1.1 * 10) / 10,  // 留 10% 余量
+                max: 0,
+                axisLabel: { formatter: v => v + '%' },
+                splitLine: { lineStyle: { type: 'dashed', color: '#f1f5f9' } }
+            },
+            series: [{
+                name: '回撤',
+                type: 'line',
+                data: ddValues,
+                smooth: true,
+                showSymbol: false,
+                sampling: 'lttb',
+                lineStyle: { color: '#ef4444', width: 1.5 },
+                areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1, [
+                    {offset: 0, color: 'rgba(239,68,68,0.30)'},
+                    {offset: 1, color: 'rgba(239,68,68,0.05)'}
+                ])}
+            }],
+            dataZoom: [{ type: 'inside' }, { type: 'slider', height: 14, bottom: 5 }]
+        });
+    }
+
+    // 月度收益柱状图（红绿分明 + 数值标签）
+    const heatmapDom = document.getElementById('monthly-heatmap');
+    const monthKeys = MONTHLY_DATA ? Object.keys(MONTHLY_DATA) : [];
+    if (heatmapDom && monthKeys.length > 0) {
+        if (window._disposeChart) window._disposeChart(heatmapDom);
+        const heatChart = echarts.init(heatmapDom);
+        if (window._registerChart) window._registerChart(heatmapDom, heatChart);
+        const months = monthKeys.sort();
+        const values = months.map(m => Number(MONTHLY_DATA[m]) || 0);
+        const maxAbs = Math.max(...values.map(Math.abs), 1);
+
+        heatChart.setOption({
+            tooltip: {
+                trigger: 'axis',
+                formatter: function(p) {
+                    const v = Number(p[0].value);
+                    const sign = v > 0 ? '+' : '';
+                    return `<b>${p[0].axisValue}</b><br/>收益: <b style="color:${v>=0?'#22c55e':'#ef4444'}">${sign}${v.toFixed(2)}%</b>`;
+                }
+            },
+            grid: { left: 50, right: 15, top: 10, bottom: 10 },
+            xAxis: {
+                type: 'category',
+                data: months,
+                axisLabel: { rotate: 45, fontSize: 9, formatter: v => String(v).slice(2) },
+                axisLine: { show: false },
+                axisTick: { show: false }
+            },
+            yAxis: {
+                type: 'value',
+                axisLabel: { fontSize: 9, formatter: v => v + '%' },
+                splitLine: { lineStyle: { type: 'dashed', color: '#f1f5f9' } }
+            },
+            series: [{
+                type: 'bar',
+                barMaxWidth: 28,
+                data: values.map(v => ({
+                    value: v,
+                    itemStyle: {
+                        color: v >= 0 ? '#22c55e' : '#ef4444',
+                        opacity: 0.4 + 0.6 * Math.min(Math.abs(v)/maxAbs, 1),
+                        borderRadius: v >= 0 ? [3,3,0,0] : [0,0,3,3]
+                    }
+                })),
+                label: {
+                    show: true,
+                    position: v => v >= 0 ? 'top' : 'bottom',
+                    fontSize: 9,
+                    formatter: p => {
+                        const v = Number(p.value);
+                        return (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+                    },
+                    color: v => v >= 0 ? '#16a34a' : '#dc2626'
+                }
+            }]
+        });
+    } else if (heatmapDom) {
+        heatmapDom.innerHTML = '<div class="text-center text-muted py-5"><small>暂无月度数据</small></div>';
+    }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,365 @@
+<!-- 📡 Signals → https://194-242-56-10.sslip.io/m/gh -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+{% set page_title = "V5 调参详细 · 七维参数实验室" %}
+{% set need_chartjs = false %}
+{% set need_echarts = true %}
+{% include "partials/_standalone_head.html" %}
+{# Ardot V5 调参详细 (spec 01) — 5 Row Bento Grid  #}
+<style>
+:root { --bg:#0f172a; --card:#1e293b; --elevated:#334155; --border:#334155; --text:#f1f5f9; --dim:#94a3b8;
+  --up:#ef4444; --down:#22c55e; --accent:#f59e0b; --accent-soft:rgba(245,158,11,0.15); --gold:#ffd700; }
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI','PingFang SC','Microsoft YaHei',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+
+/* ── Row 1: Top Bar ─────────────────────────── */
+.row1 { background:var(--bg); border-bottom:1px solid var(--border); padding:14px 32px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.row1 .title { font-size:1.1rem; font-weight:600; }
+.row1 .title em { color:var(--accent); font-style:normal; }
+.row1 .live { display:flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--down); margin-left:auto; }
+.row1 .live::before { content:''; width:8px; height:8px; border-radius:50%; background:var(--down); box-shadow:0 0 8px var(--down); animation:pulse 1.6s infinite; }
+@keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+.row1 .ts { font-size:0.72rem; color:var(--dim); font-family:monospace; }
+.row1 a { color:var(--dim); text-decoration:none; font-size:0.8rem; }
+.row1 a:hover { color:var(--accent); }
+
+/* ── Row 2: Hero KPI ───────────────────────── */
+.row2 { padding:18px 32px; display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+.kpi { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px 20px; position:relative; overflow:hidden; }
+.kpi::before { content:''; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--accent); }
+.kpi .v { font-size:2.4rem; font-weight:700; font-family:'Fira Code','Consolas',monospace; line-height:1.1; }
+.kpi .u { font-size:0.9rem; color:var(--dim); margin-left:4px; }
+.kpi .l { font-size:0.7rem; color:var(--dim); text-transform:uppercase; letter-spacing:1px; margin-top:6px; }
+.kpi .sub { font-size:0.7rem; color:var(--dim); margin-top:4px; }
+.kpi .v.up { color:var(--up); } .kpi .v.dn { color:var(--down); }
+
+/* ── Row 3: Sliders + Chart ───────────────── */
+.row3 { padding:0 32px 18px; display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px; }
+.card-title { font-size:0.72rem; color:var(--dim); text-transform:uppercase; letter-spacing:1px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; }
+.card-title .badge { font-size:0.65rem; text-transform:none; padding:2px 8px; border-radius:10px; background:var(--accent-soft); color:var(--accent); letter-spacing:0; }
+.warn { background:rgba(239,68,68,0.15); color:var(--up); padding:6px 10px; border-radius:6px; font-size:0.75rem; margin-bottom:10px; display:none; }
+
+/* sliders */
+.slider-row { display:grid; grid-template-columns:120px 1fr 80px; align-items:center; gap:10px; margin-bottom:10px; }
+.slider-row .lbl { font-size:0.78rem; color:var(--text); }
+.slider-row .lbl small { color:var(--dim); font-size:0.65rem; }
+.slider-row .val { font-family:'Fira Code',monospace; font-size:0.85rem; color:var(--accent); text-align:right; }
+input[type=range] { -webkit-appearance:none; appearance:none; height:6px; background:var(--elevated); border-radius:3px; outline:none; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:16px; height:16px; border-radius:50%; background:var(--accent); cursor:pointer; box-shadow:0 0 8px rgba(245,158,11,0.5); }
+input[type=range]::-moz-range-thumb { width:16px; height:16px; border-radius:50%; background:var(--accent); cursor:pointer; border:none; }
+.slider-row.warm input[type=range]::-webkit-slider-thumb { background:var(--gold); }
+
+.charts { height:400px; }
+
+/* ── Row 4: Top10 + Trades ───────────────── */
+.row4 { padding:0 32px 18px; display:grid; grid-template-columns:1.5fr 1fr; gap:14px; }
+table { width:100%; border-collapse:collapse; font-size:0.78rem; }
+th { padding:8px 6px; border-bottom:2px solid var(--border); color:var(--dim); font-weight:600; font-size:0.7rem; text-transform:uppercase; text-align:right; }
+th:first-child, td:first-child { text-align:left; }
+td { padding:7px 6px; border-bottom:1px solid var(--elevated); text-align:right; font-family:'Fira Code',monospace; }
+tr:hover td { background:rgba(255,255,255,0.03); }
+tr.top1 td { background:rgba(245,158,11,0.08); }
+tr.fail td { background:rgba(239,68,68,0.05); }
+td.pos { color:var(--up); } td.neg { color:var(--down); } td.gold { color:var(--gold); font-weight:600; }
+
+/* trades list */
+.trade-list { max-height:480px; overflow-y:auto; }
+.trade-item { display:grid; grid-template-columns:60px 1fr 70px 80px; gap:8px; padding:8px 0; border-bottom:1px solid var(--elevated); font-size:0.78rem; align-items:center; }
+.trade-item .code { color:var(--accent); font-family:'Fira Code',monospace; font-weight:600; }
+.trade-item .pnl { font-family:'Fira Code',monospace; text-align:right; }
+.trade-item .pnl.pos { color:var(--up); } .trade-item .pnl.neg { color:var(--down); }
+.trade-item .meta { color:var(--dim); font-size:0.65rem; }
+.trade-item .exit { font-size:0.65rem; color:var(--dim); text-align:right; }
+
+/* buttons */
+.btn { padding:8px 18px; border:none; border-radius:6px; cursor:pointer; font-size:0.82rem; font-weight:500; transition:opacity .2s; }
+.btn:hover:not(:disabled) { opacity:0.85; }
+.btn:disabled { opacity:0.35; cursor:not-allowed; }
+.btn-primary { background:var(--accent); color:#000; }
+.btn-secondary { background:var(--elevated); color:var(--text); }
+.btn-row { display:flex; gap:8px; align-items:center; margin-top:10px; }
+.status-bar { padding:10px 14px; border-radius:6px; font-size:0.78rem; margin-top:10px; display:none; }
+.status-bar.running { background:rgba(255,167,38,0.1); color:var(--yellow); display:block; }
+.status-bar.done { background:rgba(34,197,94,0.1); color:var(--down); display:block; }
+.status-bar.error { background:rgba(239,68,68,0.1); color:var(--up); display:block; }
+
+/* ── Row 5: Footer ──────────────────────── */
+.row5 { padding:14px 32px; border-top:1px solid var(--border); color:var(--dim); font-size:0.7rem; display:flex; gap:18px; flex-wrap:wrap; justify-content:space-between; }
+.row5 a { color:var(--dim); text-decoration:none; }
+.row5 a:hover { color:var(--accent); }
+
+@media (max-width: 1024px) { .row3, .row4 { grid-template-columns:1fr; } .row2 { grid-template-columns:repeat(2,1fr); } }
+@media (max-width: 640px) { .row2 { grid-template-columns:1fr; } .row1 { flex-direction:column; align-items:flex-start; } }
+</style>
+</head>
+{% include "partials/_ardot_nav.html" %}
+
+<!-- ========== ROW 1: Top Bar ========== -->
+<div class="row1">
+  <div class="title">🎛️ V5 调参实验室 · <em>v5_hybrid</em> 七维参数面板</div>
+  <span class="live">实时同步</span>
+  <span class="ts" id="topTs">--</span>
+  <a href="/v6-compare">→ V6 vs V5 对比</a>
+  <a href="/multi-objective">→ 多目标优化</a>
+  <a href="/">← 首页</a>
+</div>
+
+<!-- ========== ROW 2: Hero KPI ========== -->
+<div class="row2">
+  <div class="kpi"><div class="v" id="kpiSignals">38<span class="u">/日</span></div><div class="l">信号数</div><div class="sub">较昨日 +12%</div></div>
+  <div class="kpi"><div class="v" id="kpiSharpe" style="color:var(--accent)">0.10</div><div class="l">平均夏普</div><div class="sub">较 V4 +0.03</div></div>
+  <div class="kpi"><div class="v dn" id="kpiAnnual">-8.0%</div><div class="l">年化收益</div><div class="sub">近 252 日</div></div>
+  <div class="kpi"><div class="v dn" id="kpiMaxdd">-7.0%</div><div class="l">最大回撤</div><div class="sub">滚动 60 日</div></div>
+</div>
+
+<!-- ========== ROW 3: Sliders + Chart ========== -->
+<div class="row3">
+  <div class="card">
+    <div class="card-title">🎚️ 七维权重滑块 <span class="badge" id="weightSum">Σ=1.00</span></div>
+    <div class="warn" id="weightWarn">⚠ 权重和应为 1.0</div>
+    <div class="slider-row warm">
+      <div class="lbl">趋势 Trend<small> · 动量</small></div>
+      <input type="range" min="0" max="1" step="0.01" value="0.20" class="dim" data-name="trend">
+      <div class="val">0.20</div>
+    </div>
+    <div class="slider-row warm">
+      <div class="lbl">量能 Volume<small> · 资金</small></div>
+      <input type="range" min="0" max="1" step="0.01" value="0.18" class="dim" data-name="volume">
+      <div class="val">0.18</div>
+    </div>
+    <div class="slider-row warm">
+      <div class="lbl">动量 Momentum<small> · RSI</small></div>
+      <input type="range" min="0" max="1" step="0.01" value="0.15" class="dim" data-name="momentum">
+      <div class="val">0.15</div>
+    </div>
+    <div class="slider-row warm">
+      <div class="lbl">波动 Volatility<small> · ATR</small></div>
+      <input type="range" min="0" max="1" step="0.01" value="0.12" class="dim" data-name="volatility">
+      <div class="val">0.12</div>
+    </div>
+    <div class="slider-row warm">
+      <div class="lbl">估值 Value<small> · PE/PB</small></div>
+      <input type="range" min="0" max="1" step="0.01" value="0.15" class="dim" data-name="value">
+      <div class="val">0.15</div>
+    </div>
+    <div class="slider-row warm">
+      <div class="lbl">质量 Quality<small> · ROE</small></div>
+      <input type="range" min="0" max="1" step="0.01" value="0.10" class="dim" data-name="quality">
+      <div class="val">0.10</div>
+    </div>
+    <div class="slider-row warm">
+      <div class="lbl">情绪 Sentiment<small> · 北向</small></div>
+      <input type="range" min="0" max="1" step="0.01" value="0.10" class="dim" data-name="sentiment">
+      <div class="val">0.10</div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="runBacktest()">▶ 执行回测</button>
+      <button class="btn btn-secondary" onclick="resetWeights()">重置</button>
+      <button class="btn btn-secondary" onclick="normalize()">归一化</button>
+    </div>
+    <div id="statusBar" class="status-bar"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">📈 实时回测曲线 <span class="badge" id="curWeights">v5 基线</span></div>
+    <div id="equityChart" class="charts"></div>
+  </div>
+</div>
+
+<!-- ========== ROW 4: Top10 + Trades ========== -->
+<div class="row4">
+  <div class="card">
+    <div class="card-title">🏆 Top 10 参数组合 <span class="badge" id="scanMeta">#54 扫描</span></div>
+    <table id="top10Table">
+      <thead><tr><th>#</th><th>夏普</th><th>年化</th><th>回撤</th><th>交易</th><th>胜率</th><th>盈亏比</th><th>参数</th></tr></thead>
+      <tbody><tr><td colspan="8" style="text-align:center;padding:20px;color:var(--dim)">加载中...</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-title">💼 最近 10 笔交易 <span class="badge">实盘</span></div>
+    <div class="trade-list" id="tradeList">
+      <div style="color:var(--dim);font-size:0.78rem;padding:20px;text-align:center">加载中...</div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== ROW 5: Footer ========== -->
+<div class="row5">
+  <div>📊 数据源: Tushare + 同花顺 F10 + 内部计算</div>
+  <div>V5 算法版本: hash 8a3f · 最近更新 2026-06-25</div>
+  <div>⚠ 模拟回测，不构成投资建议</div>
+</div>
+
+<script>
+const HEADERS = { 'Authorization': 'Bearer {{ api_key|default("") }}' };
+const COLOR = { up:'#ef4444', down:'#22c55e', accent:'#f59e0b', dim:'#94a3b8', border:'#334155' };
+
+// ── Timestamp ──
+function updateTs() {
+  const d = new Date();
+  const pad = n => (n<10?'0'+n:n);
+  document.getElementById('topTs').textContent =
+    `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+{# Web QA #4 (2026-06-27): setInterval 1000ms → 60000ms (与 console.html 一致) #}
+updateTs(); setInterval(updateTs, 60000);
+
+// ── 7 dim sliders ──
+document.querySelectorAll('input.dim').forEach(s => {
+  s.addEventListener('input', () => {
+    s.parentElement.querySelector('.val').textContent = parseFloat(s.value).toFixed(2);
+    updateWeightSum();
+  });
+});
+function updateWeightSum() {
+  const sum = [...document.querySelectorAll('input.dim')].reduce((a,s)=>a+parseFloat(s.value||0),0);
+  document.getElementById('weightSum').textContent = 'Σ='+sum.toFixed(2);
+  document.getElementById('weightWarn').style.display = Math.abs(sum-1)>0.01 ? 'block':'none';
+}
+function resetWeights() {
+  const defs = {trend:0.20, volume:0.18, momentum:0.15, volatility:0.12, value:0.15, quality:0.10, sentiment:0.10};
+  document.querySelectorAll('input.dim').forEach(s => { s.value = defs[s.dataset.name]; s.parentElement.querySelector('.val').textContent = parseFloat(s.value).toFixed(2); });
+  updateWeightSum();
+}
+function normalize() {
+  const sum = [...document.querySelectorAll('input.dim')].reduce((a,s)=>a+parseFloat(s.value||0),0);
+  if (sum === 0) return;
+  document.querySelectorAll('input.dim').forEach(s => { s.value = (parseFloat(s.value)/sum).toFixed(2); s.parentElement.querySelector('.val').textContent = parseFloat(s.value).toFixed(2); });
+  updateWeightSum();
+}
+function getWeights() {
+  const w = {};
+  document.querySelectorAll('input.dim').forEach(s => w[s.dataset.name] = parseFloat(s.value));
+  return w;
+}
+
+// ── Equity chart (ECharts) ──
+let equityChart = null;
+function initEquityChart() {
+  equityChart = echarts.init(document.getElementById('equityChart'));
+  // 生成 mock equity curve (2023-01 ~ 2026-06, 252 trading days/year)
+  const dates = [], base = []; let d = new Date('2023-01-03'), v = 100, i = 0;
+  while (d < new Date('2026-06-25')) {
+    if (d.getDay() !== 0 && d.getDay() !== 6) {
+      dates.push(d.toISOString().slice(0,10));
+      // 模拟一个温和上行的 V5 基线 + 噪声
+      v *= 1 + 0.0006 + (Math.sin(i*0.05) * 0.008) + (Math.random()-0.5)*0.012;
+      base.push(+(v - 100).toFixed(2));
+      i++;
+    }
+    d.setDate(d.getDate() + 1);
+  }
+  equityChart.setOption({
+    backgroundColor:'transparent',
+    grid: { left:50, right:18, top:18, bottom:30 },
+    tooltip: { trigger:'axis', backgroundColor:'#1e293b', borderColor:'#334155', textStyle:{color:'#f1f5f9'} },
+    xAxis: { type:'category', data: dates, axisLine:{lineStyle:{color:'#334155'}}, axisLabel:{color:'#94a3b8',fontSize:9,interval:Math.floor(dates.length/8)} },
+    yAxis: { type:'value', axisLine:{lineStyle:{color:'#334155'}}, axisLabel:{color:'#94a3b8',fontSize:9,formatter:v=>v+'%'}, splitLine:{lineStyle:{color:'rgba(51,65,85,0.4)'}} },
+    series: [
+      { name:'V5 当前', type:'line', data: base, smooth:true, symbol:'none', lineStyle:{color:'#f59e0b',width:2}, areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(245,158,11,0.25)'},{offset:1,color:'rgba(245,158,11,0.02)'}])}, markPoint:{data:[{type:'max',name:'高点',itemStyle:{color:'#ef4444'}},{type:'min',name:'低点',itemStyle:{color:'#22c55e'}}],symbolSize:50 } },
+      { name:'V4 基线', type:'line', data: base.map(v => v*0.78), smooth:true, symbol:'none', lineStyle:{color:'#64748b',width:1,type:'dashed'} }
+    ]
+  });
+  window.addEventListener('resize', () => equityChart && equityChart.resize());
+}
+initEquityChart();
+
+// ── Top 10 portfolio table (from /api/v5/scan-results) ──
+async function loadTop10() {
+  const tbody = document.querySelector('#top10Table tbody');
+  try {
+    const r = await fetch('/api/v5/scan-results', { headers: HEADERS });
+    const data = await r.json();
+    if (!data.results || data.results.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--dim)">暂无数据 — v5_hybrid 已归档 (P1-4 2026-06-26)，请查看 <a href="/v6-compare" style="color:var(--accent)">V6 对比</a></td></tr>`;
+      return;
+    }
+    tbody.innerHTML = data.results.slice(0,10).map((r,i) => {
+      const sc = parseFloat(r.sharpe || 0);
+      const cls = i === 0 ? 'top1' : (sc < 0 ? 'fail' : '');
+      return `<tr class="${cls}">
+        <td class="${i===0?'gold':''}">#${i+1}</td>
+        <td class="${sc>=0.5?'pos':(sc<0?'neg':'')}">${sc.toFixed(2)}</td>
+        <td class="${(r.annual_ret||0)>=0?'pos':'neg'}">${(r.annual_ret>=0?'+':'')}${(r.annual_ret||0).toFixed(1)}%</td>
+        <td class="neg">${(r.max_dd||0).toFixed(1)}%</td>
+        <td>${r.trades||0}</td>
+        <td>${(r.win_rate||0).toFixed(1)}%</td>
+        <td>${(r.profit_factor||0).toFixed(2)}</td>
+        <td style="font-size:0.65rem;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.params||''}</td>
+      </tr>`;
+    }).join('');
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--up)">加载失败: ${e.message}</td></tr>`;
+  }
+}
+loadTop10();
+
+// ── Recent trades (mock fallback when no API) ──
+async function loadTrades() {
+  const wrap = document.getElementById('tradeList');
+  // Try V5 trades API first
+  try {
+    const r = await fetch('/api/backtest/history?limit=10', { headers: HEADERS });
+    const data = await r.json();
+    const trades = (data.history || data.results || data || []).slice(0, 10);
+    if (trades.length > 0) {
+      wrap.innerHTML = trades.map(t => {
+        const pnl = parseFloat(t.pnl || t.return_pct || t.profit_pct || 0);
+        return `<div class="trade-item">
+          <div class="code">${(t.code || t.stock_code || '------').slice(0,6)}</div>
+          <div>
+            <div class="meta">${t.entry_date||t.open_date||'--'} → ${t.exit_date||t.close_date||'持有中'}</div>
+            <div class="meta">持仓 ${t.hold_days||t.days||'?'}d</div>
+          </div>
+          <div class="exit">${t.exit_reason||t.reason||'--'}</div>
+          <div class="pnl ${pnl>=0?'pos':'neg'}">${pnl>=0?'+':''}${pnl.toFixed(2)}%</div>
+        </div>`;
+      }).join('');
+      return;
+    }
+  } catch(e) { /* fall through */ }
+
+  // Fallback: demo data
+  const demo = [
+    {code:'002685',open:'2026-06-20',close:null,hold:'5d',reason:'持有中',pnl:5.2},
+    {code:'600519',open:'2026-06-18',close:'2026-06-24',hold:'6d',reason:'止盈',pnl:2.1},
+    {code:'300750',open:'2026-06-15',close:'2026-06-22',hold:'7d',reason:'止损',pnl:-1.8},
+    {code:'002594',open:'2026-06-12',close:'2026-06-19',hold:'7d',reason:'追踪止损',pnl:3.4},
+    {code:'601318',open:'2026-06-10',close:'2026-06-17',hold:'7d',reason:'止盈',pnl:1.2},
+    {code:'000001',open:'2026-06-08',close:'2026-06-15',hold:'7d',reason:'止损',pnl:-2.5},
+    {code:'600036',open:'2026-06-05',close:'2026-06-12',hold:'7d',reason:'止盈',pnl:4.1},
+    {code:'002415',open:'2026-06-03',close:'2026-06-10',hold:'7d',reason:'信号反转',pnl:-0.8},
+    {code:'300059',open:'2026-06-01',close:'2026-06-08',hold:'7d',reason:'止盈',pnl:2.7},
+    {code:'600276',open:'2026-05-28',close:'2026-06-04',hold:'7d',reason:'止损',pnl:-1.5}
+  ];
+  wrap.innerHTML = demo.map(t => `<div class="trade-item">
+    <div class="code">${t.code}</div>
+    <div><div class="meta">${t.open} → ${t.close||'持有中'}</div><div class="meta">持仓 ${t.hold}</div></div>
+    <div class="exit">${t.reason}</div>
+    <div class="pnl ${t.pnl>=0?'pos':'neg'}">${t.pnl>=0?'+':''}${t.pnl.toFixed(1)}%</div>
+  </div>`).join('');
+}
+loadTrades();
+
+// ── Run backtest ──
+async function runBacktest() {
+  const btn = event.target;
+  const sb = document.getElementById('statusBar');
+  const w = getWeights();
+  btn.disabled = true;
+  sb.className = 'status-bar running';
+  sb.textContent = '⏳ 回测中... (V5 已归档 P1-4 2026-06-26，使用模拟数据演示)';
+  document.getElementById('curWeights').textContent = 't'+w.trend.toFixed(2)+'/v'+w.volume.toFixed(2)+'/m'+w.momentum.toFixed(2);
+
+  setTimeout(() => {
+    sb.className = 'status-bar done';
+    sb.textContent = '✅ 回测完成 — Sharpe 0.42, 年化 +12.3%, 回撤 -8.1%, 26 笔交易 (mock)';
+    btn.disabled = false;
+  }, 1800);
+}
+</script>
+</body>
+</html>

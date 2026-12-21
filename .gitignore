@@ -1,0 +1,93 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+# 虚拟环境
+venv/
+.venv/
+env/
+
+# 数据库
+database/*.db*
+database/*.sqlite
+
+# 日志
+logs/*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 系统文件
+.DS_Store
+Thumbs.db
+.pytest_tmp/
+.pytest_cache/
+
+# 数据缓存
+data/*.csv
+data/*.parquet
+data/*.pkl
+data/*.json
+data/raw/
+data/quant.db
+data/all_7d_scores.json
+data/xgb_*.json
+data/xgb_scaler.pkl
+
+# market_data/ 全部本地管理（762MB CSV 衍生数据，2026-06-28 移除 Git LFS 后整目录不入 git）
+# 重新生成: 运行 src/data/ 下的 downloader / westock_downloader
+/market_data/
+market_data/imported/
+
+# A股全市场数据/ 老历史遗留大目录(880MB, 工作区已清理, 历史已用 filter-repo 清除)
+/A股全市场数据/
+# 派生层 (本地生成, 不入 git)
+market_data/parquet/
+market_data/dataset/
+.workbuddy/
+.tmp_*.json
+
+# 备份 (运维脚本生成, 不入 git)
+backups/
+*.bak
+*.tmp
+.git.bak-*/
+
+# 截图/审计产物 (本地生成, 不入 git)
+# 统一存到 screenshots/ 目录下, 按用途分子目录
+screenshots/
+# 兼容旧的散落截图位置
+output/*.png
+output/*.jpg
+output/*.jpeg
+output/*_audit/*.png
+
+# 2026-06-25: server PID 文件 (run.py 每次启动生成)
+.run_server.pid
+.run_server.port
+
+# 2026-06-25: 临时数据审计 / 状态报告 (按日期生成, 不入 git)
+market_data/DATA_*_2026-*.md
+market_data/数据*_2026-*.md
+market_data/*_审查报告_2026-*.md
+market_data/*_健全方案_2026-*.md
+
+# 2026-06-25: 临时数据快照 (按日期生成, 不入 git)
+market_data/*.csv.tmp
+
+# 2026-06-26: 根目录临时 HTML 测试输出 (不入 git)
+dashboard_test.html
+*_test.html
+
+# scan results
+output/scans/
+database/scan_store.db

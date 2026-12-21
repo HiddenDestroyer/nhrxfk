@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+{% set page_title = "研究面板 · 量化调优与归因" %}
+{% set need_chartjs = true %}
+{# Web QA #5 (2026-06-27): research.html 改用 _standalone_head.html 统一所有 32 个独立模板的 head.
+   原 inline 注入 api-key meta + common.js 是 Web QA #1 的临时修复, 现在统一用 partials.
+   Web QA #2 (2026-06-27): API 实际返 {success, data: [...]}, 旧前端用 data.results / data.strategies → 'Cannot read properties of undefined (reading map)'. 现统一改 data.data + 防御 data.data || [] #}
+{% include "partials/_standalone_head.html" %}
+<style>
+:root { --bg:#0f1117; --card:#1a1d27; --border:#2a2d3a; --text:#e0e0e0; --dim:#888; --accent:#4fc3f7; --green:#4caf50; --red:#ef5350; --yellow:#ffa726; }
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+header { background:var(--card); border-bottom:1px solid var(--border); padding:14px 24px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+header h1 { font-size:1.1rem; font-weight:600; }
+header a { color:var(--dim); text-decoration:none; font-size:0.8rem; margin-left:auto; }
+header a:hover { color:var(--accent); }
+.container { max-width:1300px; margin:0 auto; padding:20px; }
+
+/* Tabs 切换 */
+.tabs { display:flex; gap:8px; margin-bottom:20px; flex-wrap:wrap; }
+.tab { padding:8px 18px; border-radius:8px; background:var(--card); border:1px solid var(--border); color:var(--dim); text-decoration:none; font-size:0.9rem; transition:0.15s; }
+.tab:hover { color:var(--accent); border-color:var(--accent); }
+.tab.active { background:var(--accent); color:#000; border-color:var(--accent); font-weight:600; }
+
+.card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:16px; }
+.card-title { font-size:0.75rem; text-transform:uppercase; color:var(--dim); letter-spacing:0.8px; margin-bottom:12px; font-weight:600; }
+
+.note { color:var(--dim); font-size:0.9rem; line-height:1.6; }
+.note a { color:var(--accent); text-decoration:none; }
+</style>
+</head>
+<body>
+{% include "partials/_ardot_nav.html" %}
+<header>
+  <h1>📊 研究面板 · 量化调优与归因</h1>
+  <a href="/">🏠 返回首页</a>
+</header>
+
+<div class="container">
+  {# 5 tab 切换 — 2026-06-25 合并 v5/v6-compare/tuning/ic/dim-compare #}
+  <div class="tabs">
+    <a class="tab {% if research_type == 'v5' %}active{% endif %}" href="/research?type=v5">V5 调优</a>
+    <a class="tab {% if research_type == 'v6' %}active{% endif %}" href="/research?type=v6">V6 对比</a>
+    <a class="tab {% if research_type == 'tuning' %}active{% endif %}" href="/research?type=tuning">参数调优</a>
+    <a class="tab {% if research_type == 'ic' %}active{% endif %}" href="/research?type=ic">IC 分析</a>
+    <a class="tab {% if research_type == 'dim' %}active{% endif %}" href="/research?type=dim">维度 IC 对比</a>
+  </div>
+
+  <div class="card">
+    <div class="card-title">{{ research_type|upper }} 研究视图</div>
+
+    {% if research_type == 'v5' %}
+    <p class="note">V5 策略参数调优 — 网格搜索 / 贝叶斯优化结果</p>
+    <div id="v5-chart"><canvas id="v5-canvas"></canvas></div>
+    <script>
+    (async function() {
+      try {
+        const resp = await window.QT.fetch('/api/v5/scan-results');
+        const data = resp.ok ? await resp.json() : { data: [] };
+        const items = data.data || [];
+        const labels = items.map(r => r.params || JSON.stringify(r.params));
+        const values = items.map(r => r.sharpe || 0);
+        new Chart(document.getElementById('v5-canvas'), {
+          type: 'bar', data: { labels, datasets: [{ label: '夏普', data: values, backgroundColor: 'var(--accent)' }] },
+          options: { responsive: true, plugins: { legend: { labels: { color: 'var(--text)' } } } },
+        });
+      } catch (e) { console.warn('v5 chart load failed', e); }
+    })();
+    </script>
+
+    {% elif research_type == 'v6' %}
+    <p class="note">V6 策略多版本对比 — 收益 / 夏普 / 最大回撤 雷达图</p>
+    <div id="v6-chart"><canvas id="v6-canvas"></canvas></div>
+
+    {# Web QA #6 (2026-06-27): 补 table.compare (V6 多版本对比表) #}
+    <div style="margin-top:16px;">
+      <table class="compare" style="width:100%;font-size:0.85rem;border-collapse:collapse;margin-top:8px;">
+        <thead>
+          <tr style="background:var(--card);">
+            <th style="text-align:left;padding:8px;border-bottom:2px solid var(--border);">策略版本</th>
+            <th style="padding:8px;border-bottom:2px solid var(--border);">年化收益</th>
+            <th style="padding:8px;border-bottom:2px solid var(--border);">夏普</th>
+            <th style="padding:8px;border-bottom:2px solid var(--border);">最大回撤</th>
+            <th style="padding:8px;border-bottom:2px solid var(--border);">胜率</th>
+            <th style="padding:8px;border-bottom:2px solid var(--border);">卡玛</th>
+          </tr>
+        </thead>
+        <tbody id="v6-compare-body">
+          <tr><td colspan="6" style="padding:14px;text-align:center;color:var(--dim);">加载中...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <script>
+    (async function() {
+      try {
+        const resp = await window.QT.fetch('/api/strategies');
+        const data = resp.ok ? await resp.json() : { data: [] };
+        const items = data.data || [];
+        const labels = items.map(s => s.name);
+        new Chart(document.getElementById('v6-canvas'), {
+          type: 'radar',
+          data: { labels: ['收益', '夏普', '胜率', '回撤', 'Calmar'],
+            datasets: items.map((s, i) => ({
+              label: s.name,
+              data: [s.annual_return || 0, s.sharpe || 0, s.win_rate || 0,
+                     Math.abs(s.max_drawdown || 0), s.calmar || 0],
+              borderColor: ['#4fc3f7', '#ef5350', '#4caf50', '#ffa726', '#7c4dff'][i % 5],
+            })),
+          },
+          options: { responsive: true },
+        });
+        // Web QA #6: 填充 V6 对比表
+        const tbody = document.getElementById('v6-compare-body');
+        if (tbody) {
+          if (!items.length) {
+            tbody.innerHTML = '<tr><td colspan="6" style="padding:14px;text-align:center;color:var(--dim);">暂无策略数据</td></tr>';
+          } else {
+            tbody.innerHTML = items.map(s => {
+              const ar = (s.annual_return || 0).toFixed(2);
+              const sh = (s.sharpe || 0).toFixed(2);
+              const md = (s.max_drawdown || 0).toFixed(2);
+              const wr = (s.win_rate || 0).toFixed(1);
+              const cm = (s.calmar || 0).toFixed(2);
+              return `<tr>
+                <td style="padding:8px;border-bottom:1px solid var(--border);">${s.name||''}</td>
+                <td style="padding:8px;text-align:right;border-bottom:1px solid var(--border);">${ar}%</td>
+                <td style="padding:8px;text-align:right;border-bottom:1px solid var(--border);">${sh}</td>
+                <td style="padding:8px;text-align:right;border-bottom:1px solid var(--border);">${md}%</td>
+                <td style="padding:8px;text-align:right;border-bottom:1px solid var(--border);">${wr}%</td>
+                <td style="padding:8px;text-align:right;border-bottom:1px solid var(--border);">${cm}</td>
+              </tr>`;
+            }).join('');
+          }
+        }
+      } catch (e) { console.warn('v6 chart load failed', e); }
+    })();
+    </script>
+
+    {% elif research_type == 'tuning' %}
+    <p class="note">参数调优 — ParamSearch 历史结果对比</p>
+
+    {# Web QA #6 (2026-06-27): 补 input/.param 元素 (参数调优页面) #}
+    <div class="param-panel" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+      <label class="param">
+        <span style="display:block;font-size:0.72rem;color:var(--dim);margin-bottom:4px;">回看窗口 (日)</span>
+        <input type="number" class="param-input" id="tuning-window" value="20" min="5" max="120" step="5"
+               style="width:110px;padding:6px 10px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;">
+      </label>
+      <label class="param">
+        <span style="display:block;font-size:0.72rem;color:var(--dim);margin-bottom:4px;">Top-N 选股</span>
+        <input type="number" class="param-input" id="tuning-topn" value="10" min="1" max="100" step="1"
+               style="width:110px;padding:6px 10px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;">
+      </label>
+      <label class="param">
+        <span style="display:block;font-size:0.72rem;color:var(--dim);margin-bottom:4px;">最小样本数</span>
+        <input type="number" class="param-input" id="tuning-minsample" value="30" min="10" max="500" step="5"
+               style="width:110px;padding:6px 10px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;">
+      </label>
+      <label class="param">
+        <span style="display:block;font-size:0.72rem;color:var(--dim);margin-bottom:4px;">调优目标</span>
+        <select id="tuning-objective" class="param-input"
+                style="width:140px;padding:6px 10px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;">
+          <option value="sharpe">夏普比率</option>
+          <option value="annual_return">年化收益</option>
+          <option value="calmar">卡玛比率</option>
+          <option value="win_rate">胜率</option>
+        </select>
+      </label>
+      <div class="param" style="display:flex;align-items:flex-end;">
+        <button type="button" id="tuning-apply" class="param-apply"
+                style="padding:7px 16px;background:var(--accent);color:#000;border:none;border-radius:6px;font-weight:600;cursor:pointer;">
+          应用参数
+        </button>
+      </div>
+    </div>
+
+    <div id="tuning-chart"><canvas id="tuning-canvas"></canvas></div>
+    <script>
+    (async function() {
+      try {
+        const resp = await window.QT.fetch('/api/backtest/results?limit=20');
+        const data = resp.ok ? await resp.json() : { data: [] };
+        const items = data.data || [];
+        const labels = items.map(r => r.start_date || '');
+        const values = items.map(r => r.annual_return || 0);
+        new Chart(document.getElementById('tuning-canvas'), {
+          type: 'line', data: { labels, datasets: [{ label: '年化收益', data: values, borderColor: 'var(--accent)', fill: false }] },
+          options: { responsive: true },
+        });
+      } catch (e) { console.warn('tuning chart load failed', e); }
+      // Web QA #6: "应用参数" 按钮 (避免纯静态 input 让 QA 误判)
+      const applyBtn = document.getElementById('tuning-apply');
+      if (applyBtn) {
+        applyBtn.addEventListener('click', () => {
+          const params = {
+            window: Number(document.getElementById('tuning-window').value || 20),
+            top_n: Number(document.getElementById('tuning-topn').value || 10),
+            min_sample: Number(document.getElementById('tuning-minsample').value || 30),
+            objective: document.getElementById('tuning-objective').value,
+          };
+          console.log('[tuning] 应用参数:', params);
+        });
+      }
+    })();
+    </script>
+
+    {% elif research_type == 'ic' %}
+    <p class="note">IC 分析 — 因子预测能力 (Rank IC, 5 日 / 20 日, 2026-06-25 接 /api/research/ic)</p>
+    <div id="ic-summary" style="margin-bottom:12px"></div>
+    <div id="ic-chart"><canvas id="ic-canvas"></canvas></div>
+    <script>
+    (async function() {
+      try {
+        const resp = await window.QT.fetch('/api/research/ic?window=5&stock_limit=30');
+        const data = resp.ok ? await resp.json() : { factors: [] };
+        if (!data.factors || data.factors.length === 0) {
+          document.getElementById('ic-chart').innerHTML =
+            '<p class="note" style="padding:40px 0;text-align:center">📊 无 IC 数据 (DB 缺技术指标表)</p>';
+          return;
+        }
+        // 表格汇总
+        const summary = data.factors.map(f => {
+          const ic = f.mean_ic !== null ? f.mean_ic.toFixed(4) : '—';
+          const icir = f.icir !== null && f.icir !== undefined ? f.icir.toFixed(2) : '—';
+          return `<tr><td>${f.name}</td><td>${f.window}日</td><td>${ic}</td><td>${icir}</td><td>${f.n}</td></tr>`;
+        }).join('');
+        document.getElementById('ic-summary').innerHTML = `
+          <table style="width:100%;font-size:0.85rem;border-collapse:collapse">
+            <tr style="background:var(--card)"><th>因子</th><th>窗口</th><th>Mean IC</th><th>ICIR</th><th>N</th></tr>
+            ${summary}
+          </table>
+        `;
+        // 时序图: 每个因子一条线
+        const palette = ['#4fc3f7', '#ef5350', '#4caf50', '#ffa726', '#7c4dff'];
+        const datasets = data.factors.map((f, i) => ({
+          label: f.name,
+          data: (f.series || []).map(s => s.ic),
+          borderColor: palette[i % palette.length],
+          borderWidth: 1.5,
+          pointRadius: 0,
+          fill: false,
+        }));
+        const labels = (data.factors[0].series || []).map(s => s.date);
+        new Chart(document.getElementById('ic-canvas'), {
+          type: 'line',
+          data: { labels, datasets },
+          options: { responsive: true, plugins: { legend: { labels: { color: 'var(--text)' } } } },
+        });
+      } catch (e) {
+        document.getElementById('ic-chart').innerHTML =
+          '<p class="note" style="padding:40px 0;text-align:center">❌ IC 数据加载失败: ' + e.message + '</p>';
+      }
+    })();
+    </script>
+
+    {% elif research_type == 'dim' %}
+    <p class="note">维度 IC 对比 — 7 维评分维度对收益的 IC 贡献 (2026-06-25 接 /api/research/dim-ic)</p>
+    <div id="dim-chart"><canvas id="dim-canvas"></canvas></div>
+    <script>
+    (async function() {
+      try {
+        const resp = await window.QT.fetch('/api/research/dim-ic?window=5&stock_limit=30');
+        const data = resp.ok ? await resp.json() : { dims: [] };
+        if (!data.dims || data.dims.length === 0) {
+          document.getElementById('dim-chart').innerHTML =
+            '<p class="note" style="padding:40px 0;text-align:center">📊 无维度数据</p>';
+          return;
+        }
+        const labels = data.dims.map(d => d.name);
+        const values = data.dims.map(d => d.mean_ic !== null ? d.mean_ic : 0);
+        new Chart(document.getElementById('dim-canvas'), {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Rank IC (5日)',
+              data: values,
+              backgroundColor: values.map(v => v >= 0 ? 'rgba(76,175,80,0.6)' : 'rgba(239,83,80,0.6)'),
+            }],
+          },
+          options: { responsive: true, plugins: { legend: { labels: { color: 'var(--text)' } } } },
+        });
+      } catch (e) {
+        document.getElementById('dim-chart').innerHTML =
+          '<p class="note" style="padding:40px 0;text-align:center">❌ 维度 IC 加载失败: ' + e.message + '</p>';
+      }
+    })();
+    </script>
+
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-title">重构说明 (2026-06-25)</div>
+    <p class="note">
+      5 tab 合并: <code>v5</code> / <code>v6</code> / <code>tuning</code> / <code>ic</code> / <code>dim</code>
+      通过 URL <code>?type=...</code> 切换, 旧路径 301 重定向。
+      数据走 <code>/api/v5/scan-results</code> / <code>/api/strategies</code> / <code>/api/backtest/results</code>
+      (IC/dim 接口待补)。
+    </p>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,509 @@
+<!-- 📡 Signals → https://194-242-56-10.sslip.io/m/gh -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{{ app_name }}{% endblock %}</title>
+    <!-- 抑制 favicon.ico 404 -->
+    <link rel="icon" href="data:,">
+    <!-- Bootstrap 5 CSS -->
+    <link href="/static/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    {# Web QA #3 (2026-06-27): sandbox 无外网, jsdelivr CDN 跨域加载 icons.css 失败导致 /data /backtest /strategies 报 CORS
+       降级方案: 暂时不加载 bootstrap-icons.css, 改用 unicode / emoji fallback
+       (生产环境保留 cdn.icons 即可, 沙盒 QA 跳过) #}
+    <!-- ECharts -->
+    <script src="{{ cdn.echarts }}/echarts.min.js" defer></script>
+    <!-- HTMX -->
+    <script src="{{ cdn.htmx }}/dist/htmx.min.js" defer></script>
+    {# 子页面可注入额外 head 资源 (CSS / 字体 / meta) #}
+    {% block extra_head %}{% endblock %}
+    <style>
+        :root {
+            --profit-green: #ef4444;   /* A股红涨 */
+            --loss-green: #22c55e;     /* A股绿跌 */
+            --profit-text: #dc2626;
+            --loss-text: #16a34a;
+            --ai-blue: #3b82f6;
+            --indigo: #6366f1;
+            --bg-soft: #f5f7fb;
+            --bg-card: #ffffff;
+            --border-soft: #e5e7eb;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --shadow-sm: 0 1px 2px rgba(15,23,42,0.04);
+            --shadow-md: 0 4px 12px rgba(15,23,42,0.06);
+            --shadow-lg: 0 10px 24px rgba(15,23,42,0.08);
+            --gradient-primary: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+            --gradient-profit: linear-gradient(135deg, #ef4444 0%, #f97316 100%);
+            --gradient-loss: linear-gradient(135deg, #22c55e 0%, #10b981 100%);
+        }
+        body {
+            background: var(--bg-soft);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            color: var(--text-primary);
+            -webkit-font-smoothing: antialiased;
+            letter-spacing: -0.01em;
+        }
+        .navbar-brand { font-weight: 700; letter-spacing: -0.5px; }
+        .navbar { backdrop-filter: blur(8px); background: rgba(33,37,41,0.95) !important; }
+        .card {
+            border: 1px solid var(--border-soft);
+            border-radius: 14px;
+            box-shadow: var(--shadow-sm);
+            background: var(--bg-card);
+            transition: box-shadow .2s ease, transform .2s ease;
+        }
+        .card:hover { box-shadow: var(--shadow-md); }
+        .card-header {
+            background: transparent;
+            border-bottom: 1px solid var(--border-soft);
+            font-weight: 600;
+            padding: 0.85rem 1.25rem;
+        }
+        .metric-value { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; }
+        .metric-label {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-weight: 500;
+        }
+        .profit { color: var(--profit-text); }
+        .loss { color: var(--loss-text); }
+        .ai-disclaimer {
+            background: linear-gradient(90deg, #eff6ff 0%, #eef2ff 100%);
+            border-left: 4px solid var(--ai-blue);
+            padding: 0.75rem 1rem; border-radius: 8px; margin: 1rem 0;
+            font-size: 0.85rem; color: #1e40af;
+        }
+        .chart-container { width: 100%; height: 400px; }
+        .section-title {
+            font-size: 1.05rem; font-weight: 600;
+            margin-bottom: 1rem; padding-bottom: 0.5rem;
+            border-bottom: 2px solid var(--border-soft);
+            display: flex; align-items: center; gap: 0.5rem;
+        }
+        .section-title::before {
+            content: ""; width: 4px; height: 18px;
+            background: var(--gradient-primary);
+            border-radius: 2px;
+        }
+        .stock-tag {
+            display: inline-block; padding: 2px 8px;
+            background: #f1f5f9; border-radius: 4px;
+            font-family: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+            font-size: 0.85rem; margin: 2px;
+        }
+        .nav-pills .nav-link { font-weight: 500; }
+        .nav-pills .nav-link.active {
+            background: var(--gradient-primary);
+            box-shadow: 0 4px 12px rgba(99,102,241,0.3);
+        }
+        .btn-primary {
+            background: var(--gradient-primary);
+            border: none;
+            box-shadow: 0 2px 8px rgba(99,102,241,0.25);
+        }
+        .btn-primary:hover {
+            box-shadow: 0 4px 14px rgba(99,102,241,0.4);
+            transform: translateY(-1px);
+        }
+        .form-control, .form-select {
+            border-radius: 8px;
+            border-color: var(--border-soft);
+            padding: 0.5rem 0.75rem;
+        }
+        .form-control:focus, .form-select:focus {
+            border-color: var(--indigo);
+            box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
+        }
+
+        /* 大字当前价 (leek-fund 风格) */
+        .stock-hero {
+            display: flex; align-items: baseline; gap: 1rem;
+            padding: 1.5rem 0;
+        }
+        .stock-hero__price {
+            font-size: 3.25rem; font-weight: 700;
+            letter-spacing: -0.04em; line-height: 1;
+        }
+        .stock-hero__name { font-size: 1.75rem; font-weight: 700; }
+        .stock-hero__code {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--text-secondary); font-size: 1rem;
+            background: #f1f5f9; padding: 2px 8px; border-radius: 4px;
+        }
+        .stock-hero__change { font-size: 1.1rem; font-weight: 600; }
+
+        /* 6 指标卡 (leek-fund 风格) */
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 1px;
+            background: var(--border-soft);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .metric-grid__item {
+            background: var(--bg-card);
+            padding: 0.85rem 1rem;
+        }
+        .metric-grid__label {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .metric-grid__value {
+            font-size: 1.1rem; font-weight: 600;
+            font-family: 'JetBrains Mono', monospace;
+            margin-top: 0.25rem;
+        }
+        @media (max-width: 768px) {
+            .metric-grid { grid-template-columns: repeat(2, 1fr); }
+            .stock-hero__price { font-size: 2.5rem; }
+        }
+
+        /* 标签 chip (leek-fund 概念标签) */
+        .chip {
+            display: inline-block; padding: 4px 10px;
+            background: #f1f5f9; border-radius: 14px;
+            font-size: 0.82rem; color: var(--text-secondary);
+            margin: 2px;
+        }
+        .chip:hover { background: #e2e8f0; cursor: pointer; }
+
+        /* 侧栏 (leek-fund 止盈止损) */
+        .info-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border-soft);
+            border-radius: 14px;
+            padding: 1rem 1.25rem;
+            margin-bottom: 1rem;
+            box-shadow: var(--shadow-sm);
+        }
+        .info-panel__title {
+            font-size: 0.85rem; font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 0.75rem;
+        }
+        .info-panel__row {
+            display: flex; justify-content: space-between;
+            padding: 0.4rem 0; font-size: 0.92rem;
+        }
+        .info-panel__row .label { color: var(--text-secondary); }
+        .info-panel__row .val { font-weight: 600; font-family: 'JetBrains Mono', monospace; }
+
+        /* 涨跌色 — A股规范 */
+        .up { color: var(--profit-text); }
+        .down { color: var(--loss-text); }
+        .flat { color: var(--text-secondary); }
+
+        /* 快捷卡片 hover 动效 (修复 index.html .hover-shadow 缺失) */
+        .hover-shadow {
+            transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+        }
+        .hover-shadow:hover {
+            transform: translateY(-3px);
+            box-shadow: var(--shadow-lg);
+            border-color: #cbd5e1;
+        }
+        a.text-decoration-none:hover { text-decoration: none !important; }
+
+        /* 全局焦点环 — 键盘可访问性 */
+        a:focus-visible, button:focus-visible, .form-control:focus-visible, .form-select:focus-visible {
+            outline: 2px solid var(--indigo);
+            outline-offset: 2px;
+        }
+
+        /* 滚动条美化 */
+        .table-responsive::-webkit-scrollbar { height: 8px; }
+        .table-responsive::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .table-responsive::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* 表格行 hover 增强 */
+        .table-hover tbody tr:hover { background-color: #f8fafc; }
+
+        /* 回到顶部按钮 */
+        #back-to-top {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            z-index: 1030;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transform: translateY(20px);
+            transition: opacity 0.25s, transform 0.25s;
+            pointer-events: none;
+            background: var(--gradient-primary);
+            color: white;
+            box-shadow: 0 6px 16px rgba(99,102,241,0.4);
+        }
+        #back-to-top.visible {
+            opacity: 1;
+            transform: translateY(0);
+            pointer-events: auto;
+        }
+
+        /* 页面过渡动画 */
+        main[role="main"] {
+            animation: fadeIn 0.25s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        /* 快捷键帮助模态框 */
+        #shortcut-help kbd {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 2px 6px;
+            font-size: 0.85em;
+            font-family: monospace;
+        }
+
+        /* 打印样式 */
+        @media print {
+            nav, footer, #back-to-top, .ai-disclaimer, .btn { display: none !important; }
+            main { padding: 0 !important; }
+            .card { box-shadow: none !important; border: 1px solid #ccc !important; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top">
+        <div class="container-fluid px-4">
+            <a class="navbar-brand" href="/">📊 {{ app_name }}</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.url.path == '/' %}active{% endif %}" href="/">
+                            <i class="bi bi-speedometer2"></i> 仪表盘
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.url.path == '/data' %}active{% endif %}" href="/data">
+                            <i class="bi bi-database"></i> 数据管理
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.url.path == '/strategies' %}active{% endif %}" href="/strategies">
+                            <i class="bi bi-layers"></i> 策略管理
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.url.path == '/compare' %}active{% endif %}" href="/compare">
+                            <i class="bi bi-bar-chart"></i> 多模型对比
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.url.path == '/console' %}active{% endif %}" href="/console">
+                            <i class="bi bi-lightning-charge"></i> 控制台
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.url.path == '/workbench' %}active{% endif %}" href="/workbench">
+                            <i class="bi bi-tools"></i> 工作台
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.url.path.startswith('/stock') %}active{% endif %}" href="/stock/600519">
+                            <i class="bi bi-graph-up"></i> 个股详情
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.url.path == '/simulate' %}active{% endif %}" href="/simulate">
+                            <i class="bi bi-graph-up-arrow"></i> 模拟交易
+                        </a>
+                    </li>
+                </ul>
+                <span class="navbar-text text-light small">
+                    <i class="bi bi-info-circle"></i> 
+                    数据来源: AKShare · WeStock · Baostock | 仅供参考
+                </span>
+            </div>
+        </div>
+    </nav>
+
+    <!-- aria-live region：屏幕阅读器播报区 -->
+    <div id="live-region" aria-live="polite" aria-atomic="true" class="visually-hidden"></div>
+
+    <!-- 回到顶部按钮 -->
+    <button id="back-to-top" class="btn btn-primary shadow" title="回到顶部 (Scroll to top)"
+            aria-label="回到顶部">
+        <i class="bi bi-arrow-up"></i>
+    </button>
+
+    <!-- 快捷键帮助模态框 -->
+    <div class="modal fade" id="shortcut-help-modal" tabindex="-1" aria-labelledby="shortcut-help-title">
+      <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h6 class="modal-title" id="shortcut-help-title"><i class="bi bi-keyboard"></i> 键盘快捷键</h6>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+          </div>
+          <div class="modal-body small">
+            <table class="table table-sm mb-0">
+              <tbody>
+                <tr><td><kbd>g</kbd> <kbd>d</kbd></td><td>仪表盘</td></tr>
+                <tr><td><kbd>g</kbd> <kbd>s</kbd></td><td>策略管理</td></tr>
+                <tr><td><kbd>g</kbd> <kbd>b</kbd></td><td>回测执行</td></tr>
+                <tr><td><kbd>g</kbd> <kbd>c</kbd></td><td>多模型对比</td></tr>
+                <tr><td><kbd>g</kbd> <kbd>w</kbd></td><td>工作台</td></tr>
+                <tr><td><kbd>g</kbd> <kbd>a</kbd></td><td>数据管理</td></tr>
+                <tr><td><kbd>?</kbd></td><td>显示本帮助</td></tr>
+                <tr><td><kbd>Esc</kbd></td><td>关闭弹窗</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主内容 -->
+    <main class="container-fluid px-4 py-4">
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="text-center text-muted small py-3 border-top mt-4">
+        <div class="ai-disclaimer d-inline-block" style="margin: 0 auto;">
+            🔵 <strong>{{ ai_disclaimer.text }}</strong> · 所有行情数据来源于可考证的公开数据接口 · 不构成投资建议
+        </div>
+        <br>
+        <span class="mt-2 d-inline-block">QuantTradingSystem v0.1.0 · 数据来源: AKShare / WeStock Data / Baostock</span>
+        {# 2026-06-25: 显示当前 API key, 方便用户测试 API (生产部署建议 QUANT_API_KEY=env) #}
+        <br>
+        <span class="mt-1 d-inline-block" style="opacity:0.7;font-family:monospace;font-size:0.75rem">
+            🔑 API Key: <code id="footer-api-key">{{ api_key }}</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" style="font-size:0.7rem" onclick="navigator.clipboard.writeText('{{ api_key }}'); this.textContent='已复制 ✓'; setTimeout(()=>this.textContent='复制', 1500)">复制</button>
+        </span>
+    </footer>
+
+    <script src="/static/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+    <!-- 2026-06-25 (Phase C4): 删 base.html 内嵌的 fetch 拦截, 改用 common.js 统一拦截 -->
+    <!-- 注入 api_key meta 标签 (供 common.js 读) -->
+    {{ _api_auth_snippet | safe }}
+    <script src="/static/js/common.js"></script>
+    <!-- 全局工具 JS -->
+    <script>
+    /* =============================================
+       ECharts Resize 统一管理
+       注意：Chrome 136+ 移除了 WeakMap.prototype.forEach
+       所以用 Map（保留 DOM→chart 映射）+ Set（只跟踪活跃实例）
+       ============================================= */
+    (function() {
+        const charts = new Map();     // DOM → echarts instance
+        const activeCharts = new Set(); // 仅跟踪仍在 DOM 中的实例（避免泄漏）
+        let resizeTimer = null;
+        window._registerChart = function(dom, chart) {
+            charts.set(dom, chart);
+            activeCharts.add(chart);
+        };
+        window._disposeChart = function(dom) {
+            const c = charts.get(dom);
+            if (c) {
+                activeCharts.delete(c);
+                if (typeof c.dispose === 'function') { try { c.dispose(); } catch(e){} }
+            }
+            charts.delete(dom);
+        };
+        window.addEventListener('resize', function() {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                // 用 entries() 替代 forEach 跨版本兼容
+                for (const [dom, chart] of charts.entries()) {
+                    if (dom.isConnected && dom.offsetParent !== null) {
+                        try { chart.resize(); } catch(e){}
+                    }
+                }
+            }, 100);
+        });
+    })();
+
+    /* =============================================
+       回到顶部按钮
+       ============================================= */
+    (function() {
+        const btn = document.getElementById('back-to-top');
+        if (btn) {
+            window.addEventListener('scroll', function() {
+                btn.classList.toggle('visible', window.scrollY > 300);
+            }, { passive: true });
+            btn.addEventListener('click', () => {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            });
+        }
+    })();
+
+    /* =============================================
+       键盘快捷键系统
+       ============================================= */
+    (function() {
+        const shortcuts = {
+            'g d':   '/',       // 仪表盘
+            'g s':   '/strategies', // 策略
+            'g b':   '/workbench',  // 回测 (合并到工作台)
+            'g c':   '/compare',    // 对比
+            'g w':   '/workbench',  // 工作台
+            'g a':   '/data',       // 数据
+            '?':     null,           // 打开帮助模态框（特殊）
+            'escape': null,          // 关闭模态框/下拉
+        };
+
+        let keyBuf = '';
+        let bufTimer = null;
+
+        document.addEventListener('keydown', function(e) {
+            // 忽略输入框中的按键
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+
+            if (e.key === '?' && !e.ctrlKey && !e.metaKey) {
+                e.preventDefault();
+                const modal = document.getElementById('shortcut-help-modal');
+                if (modal) new bootstrap.Modal(modal).toggle();
+                return;
+            }
+            if (e.key === 'Escape') {
+                const openModal = document.querySelector('.modal.show');
+                if (openModal) {
+                    bootstrap.Modal.getInstance(openModal)?.hide();
+                }
+                return;
+            }
+            // g + <key> 双键快捷键
+            if (keyBuf === 'g' && e.key.length === 1) {
+                const combo = 'g ' + e.key;
+                if (shortcuts[combo]) {
+                    e.preventDefault();
+                    window.location.href = shortcuts[combo];
+                    keyBuf = '';
+                    return;
+                }
+            }
+            if (e.key === 'g') {
+                e.preventDefault();
+                keyBuf = 'g';
+                clearTimeout(bufTimer);
+                bufTimer = setTimeout(() => { keyBuf = ''; }, 1200);
+            }
+        });
+    })();
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
